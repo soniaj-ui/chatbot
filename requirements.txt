@@ -1,4 +1,5 @@
 Django>=5.2,<6
 edge-tts>=7,<8
 pypdf>=5,<7
-livekit-agents[openai,silero]>=1.4,<2
+livekit-agents[silero]>=1.9,<2
+httpx>=0.28,<1

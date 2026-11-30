@@ -12,9 +12,10 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "telecaller.settings")
 django.setup()
 
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, StopResponse, cli, room_io
-from livekit.plugins import openai, silero
+from livekit.plugins import silero
 
 from .calling import CallError, advance_call
+from .gemini_voice import GeminiSTT, GeminiTTS
 from .livekit import AGENT_NAME, participant_identity, room_name
 from .models import CallSession, Suppression
 
@@ -80,9 +81,12 @@ class Counsellor(Agent):
 
 
 def voice_session(vad):
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Set GEMINI_API_KEY in .env to use live voice.")
     return AgentSession(
-        stt=openai.STT(model="gpt-4o-mini-transcribe", detect_language=True),
-        tts=openai.TTS(model="gpt-4o-mini-tts", voice="coral"),
+        stt=GeminiSTT(key, os.getenv("GEMINI_STT_MODEL", "gemini-flash-lite-latest")),
+        tts=GeminiTTS(key, os.getenv("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview")),
         vad=vad,
     )
 

@@ -39,7 +39,7 @@ On first launch, create an account from the sign-in page. Create and activate a 
 
 ### AI key
 
-Create a `.env` file next to `run.py`. A free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey) is enough. `.env` is ignored by git.
+Create a `.env` file next to `run.py`. A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) is enough. `.env` is ignored by git.
 
 ```
 GEMINI_API_KEY=your-key
@@ -47,7 +47,7 @@ GEMINI_MODEL=gemini-flash-lite-latest
 # Optional backup: a free Groq key from https://console.groq.com/keys
 GROQ_API_KEY=
 GROQ_MODEL=qwen/qwen3.8-27b
-# Optional: an OpenAI key takes priority when set (API billing is separate from ChatGPT Plus)
+# Optional: an OpenAI key takes priority for text replies when set
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4o-mini
 LIVEKIT_URL=wss://your-livekit-host
@@ -57,7 +57,7 @@ LIVEKIT_API_SECRET=your-livekit-api-secret
 
 The first configured provider (OpenAI, Gemini, then Groq) writes the replies. The next one is a backup: if the main model fails, hits its rate limit or takes longer than 9 seconds, the backup answers the same turn. The free Gemini tier allows about 15 requests per minute, which is about one call at a time.
 
-Live voice uses a LiveKit Agents worker as the second participant in a private WebRTC room. The worker transcribes microphone audio with OpenAI, sends the transcript through the same Django call service as typed replies, and publishes synthesized audio back to the browser. Set the three `LIVEKIT_*` values and `OPENAI_API_KEY` for live voice. Start the Django app and worker from the same project directory so they use the same database.
+Live voice uses a LiveKit Agents worker as the second participant in a private WebRTC room. The worker transcribes microphone audio with Gemini, sends the transcript through the same Django call service as typed replies, and publishes Gemini-generated speech back to the browser. Set the three `LIVEKIT_*` values plus `GEMINI_API_KEY` for live voice. The Gemini project must have access to the text-to-speech model. Set `GEMINI_STT_MODEL` or `GEMINI_TTS_MODEL` to override the default speech models. Start the Django app and worker from the same project directory so they use the same database.
 
 ```powershell
 python -m guidance.voice_worker dev

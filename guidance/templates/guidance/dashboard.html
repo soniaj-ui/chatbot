@@ -477,6 +477,11 @@
     el("actions").hidden = current.state === "closed";
     el("callback").hidden = current.state !== "followup" && !(current.state === "discovery" && current.unresolved.length);
     el("webrtc").disabled = !livekitRoom && (!current.consented_at || current.state === "closed");
+    if (!livekitRoom && current.state === "consent") {
+      el("webrtc-status").textContent = "Give consent to start live voice";
+    } else if (!livekitRoom && el("webrtc-status").textContent === "Give consent to start live voice") {
+      el("webrtc-status").textContent = "Live voice off";
+    }
     if (current.state === "closed" && !fromVoice) disconnectLiveKit().catch(error => { el("status").textContent = error.message; });
     // Pause after speaking so the microphone does not catch the end of the assistant's own voice.
     if (speak && !livekitRoom) speakText(speak, () => { if (el("handsfree").checked) { retries = 0; setTimeout(listen, 700); } });
@@ -703,6 +708,7 @@
     }
     if (!window.LivekitClient) throw Error("LiveKit client could not be loaded. Check network access.");
     const sessionId = current.id;
+    el("webrtc-status").textContent = "Requesting LiveKit access";
     const credentials = await api("/api/sessions/" + sessionId + "/livekit-token", {});
     const sdk = window.LivekitClient;
     const room = new sdk.Room();
@@ -739,11 +745,20 @@
     room.on(sdk.RoomEvent.Disconnected, () => resetVoice(room));
     try {
       await room.connect(credentials.url, credentials.token);
-      await room.localParticipant.setMicrophoneEnabled(true);
+      if (!hadAgentAudio) el("webrtc-status").textContent = "Allow microphone access";
+      try {
+        await room.localParticipant.setMicrophoneEnabled(true);
+      } catch (error) {
+        if (error.name === "NotAllowedError") {
+          throw Error("Microphone blocked. Allow microphone access in your browser, then retry.");
+        }
+        throw error;
+      }
+      if (!hadAgentAudio) el("webrtc-status").textContent = "Waiting for the AI worker";
       if (!hadAgentAudio) agentTimeout = setTimeout(() => {
         if (livekitRoom !== room) return;
         disconnectLiveKit().catch(console.error);
-        el("status").textContent = "The AI voice worker did not join. Check that it is running, then retry.";
+        el("webrtc-status").textContent = "No AI audio received. Check the voice worker terminal, then retry.";
       }, 25000);
       void syncVoice(room, sessionId);
     } catch (error) {
@@ -861,10 +876,24 @@
     await livekitRoom?.startAudio();
     el("audio-unlock").hidden = true;
   });
-  el("webrtc").onclick = () => execute(async () => {
-    if (livekitRoom) await disconnectLiveKit();
-    else await connectLiveKit();
-  });
+  el("webrtc").onclick = async () => {
+    const sessionId = current?.id;
+    if (running) {
+      el("webrtc-status").textContent = "Finishing the current request";
+      while (running && current?.id === sessionId) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (current?.id !== sessionId) return;
+    }
+    await execute(async () => {
+      try {
+        if (livekitRoom) await disconnectLiveKit();
+        else await connectLiveKit();
+      } catch (error) {
+        el("webrtc-status").textContent = error.message || "Live voice failed. Check the voice worker terminal.";
+      }
+    });
+  };
   document.querySelectorAll("[data-action]").forEach(item => {
     item.onclick = () => {
       if (item.dataset.action === "callback") {
