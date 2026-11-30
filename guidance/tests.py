@@ -1,10 +1,16 @@
+import base64
+import json
+import os
 import time
 from unittest import mock
 from urllib.error import HTTPError
 
-from django.test import TestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase, override_settings
 
-from .models import Suppression
+from . import knowledge
+from .models import AIPrompt, CallSession, Enquiry, Suppression
 
 LLM = {"name": "Main", "url": "https://example.test/v1/chat/completions", "model": "test-model", "key": "test-key"}
 BACKUP = {**LLM, "name": "Backup", "model": "backup-model"}
@@ -19,14 +25,20 @@ def reply(text, **fields):
 @override_settings(GUIDANCE_LLMS=[LLM])
 class CallFlowTests(TestCase):
     def setUp(self):
+        user = get_user_model().objects.create_user(username="counsellor", password="safe-test-password")
+        self.client.force_login(user)
+        AIPrompt.objects.create(owner=user, name="Test prompt", instructions="Use the supplied context.", active=True)
         response = self.client.post("/api/enquiries", {"name": "Kavya", "contact": "9000000042", "interest": "PLC",
                                                        "opted_in": True}, content_type="application/json")
         self.lead = response.json()["id"]
 
     def start(self, *replies):
-        with mock.patch("guidance.ai.call_model", side_effect=list(replies)):
-            return self.client.post(f"/api/enquiries/{self.lead}/sessions", {"language": "auto"},
-                                    content_type="application/json").json()
+        with mock.patch("guidance.ai.call_model", side_effect=list(replies)) as model:
+            response = self.client.post(f"/api/enquiries/{self.lead}/sessions", {"language": "auto"},
+                                        content_type="application/json")
+        self.last_prompt = model.call_args.args[0] if model.call_args else None
+        self.last_model = model.call_args.args[1] if model.call_args else None
+        return response.json()
 
     def say(self, session, text, *replies, action="message"):
         with mock.patch("guidance.ai.call_model", side_effect=list(replies)) as model:
@@ -131,3 +143,123 @@ class CallFlowTests(TestCase):
                             reply("பொருத்தமான கோர்ஸை தேர்வு செய்யலாம்.", language="ta-IN"))
         self.assertEqual(response.json()["messages"][-1]["text"], "பொருத்தமான கோர்ஸை தேர்வு செய்யலாம்.")
         self.assertIn("only Tamil script", self.last_prompt[-1]["content"])
+
+    def test_active_prompt_is_snapshotted_when_a_call_starts(self):
+        prompt = AIPrompt.objects.get(owner_id=self.client.session.get("_auth_user_id"))
+        prompt.instructions = "User-authored prompt instructions."
+        prompt.save()
+        session = self.start(reply("Hello, may I continue?"))
+        self.assertIn("User-authored prompt instructions.", self.last_prompt[0]["content"])
+        self.assertNotIn("prompt_text", session)
+
+    def test_prompt_creation_and_activation_are_scoped_to_the_signed_in_user(self):
+        created = self.client.post("/api/prompts", {
+            "name": "New call prompt", "instructions": "Speak warmly.", "active": True,
+        }, content_type="application/json")
+        self.assertEqual(created.status_code, 201)
+        prompts = list(AIPrompt.objects.filter(owner_id=self.client.session["_auth_user_id"]).order_by("id"))
+        self.assertEqual(sum(prompt.active for prompt in prompts), 1)
+        self.assertTrue(prompts[-1].active)
+
+    def test_uploaded_knowledge_is_retrieved_only_for_its_owner(self):
+        upload = SimpleUploadedFile("policies.txt", b"Weekend appointments require a counsellor confirmation.")
+        response = self.client.post("/api/knowledge", {"document": upload})
+        self.assertEqual(response.status_code, 201)
+        owner_id = self.client.session["_auth_user_id"]
+        passages = knowledge.retrieve("weekend appointments", owner_id)
+        self.assertEqual(passages[0]["title"], "policies.txt")
+        other_user = get_user_model().objects.create_user(username="other", password="another-safe-password")
+        self.assertEqual(knowledge.retrieve("weekend appointments", other_user.id), [])
+
+    def test_retrieved_document_passages_are_added_to_call_model_context(self):
+        upload = SimpleUploadedFile("policies.txt", b"Weekend appointments require a counsellor confirmation.")
+        self.client.post("/api/knowledge", {"document": upload})
+        session = self.start(reply("Hello, may I continue?"))
+        self.say(session, "Do weekend appointments need confirmation?",
+                 reply("A counsellor can confirm that.", unanswered_question="weekend appointments"))
+        self.assertIn("Weekend appointments require a counsellor confirmation.", self.last_prompt[0]["content"])
+
+    def test_call_and_enquiry_data_are_isolated_between_users(self):
+        other_user = get_user_model().objects.create_user(username="another", password="another-safe-password")
+        other_lead = Enquiry.objects.create(created_by=other_user, name="Other", contact="9000000099", opted_in=True)
+        denied = self.client.post(f"/api/enquiries/{other_lead.id}/sessions", {}, content_type="application/json")
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(len(self.client.get("/api/enquiries").json()), 1)
+
+    def test_livekit_token_has_room_limited_permissions(self):
+        session = self.start(reply("Hello, may I continue?"))
+        session_id = session["id"]
+        url = f"/api/sessions/{session_id}/livekit-token"
+        self.assertEqual(self.client.post(url, {}, content_type="application/json").status_code, 409)
+        session = self.say(session, "", reply("What would you like to learn?"), action="consent").json()
+        with mock.patch.dict(os.environ, {
+            "LIVEKIT_URL": "https://livekit.example.test",
+            "LIVEKIT_API_KEY": "test-key",
+            "LIVEKIT_API_SECRET": "test-room-signing-secret-at-least-32-bytes",
+        }):
+            response = self.client.post(f"/api/sessions/{session['id']}/livekit-token",
+                                        {}, content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        token = response.json()["token"]
+        encoded_claims = token.split(".")[1]
+        encoded_claims += "=" * (-len(encoded_claims) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(encoded_claims))
+        self.assertEqual(claims["video"]["canPublishSources"], ["microphone"])
+        self.assertFalse(claims["video"]["canPublishData"])
+        dispatch = claims["roomConfig"]["agents"][0]
+        self.assertEqual(dispatch["agentName"], "course-counsellor")
+        metadata = json.loads(dispatch["metadata"])
+        self.assertEqual(metadata["session_id"], session_id)
+        self.assertEqual(metadata["owner_id"], int(self.client.session["_auth_user_id"]))
+        self.assertEqual(claims["video"]["room"], f"guidance-call-{session_id}-{metadata['connection_id']}")
+        self.assertEqual(self.client.get(f"/api/sessions/{session_id}").json()["revision"], session["revision"])
+
+    def test_livekit_transcript_uses_saved_prompt_and_documents(self):
+        from .voice_worker import record_voice_turn
+
+        session = self.start(reply("Hello, may I continue?"))
+        session = self.say(session, "", reply("What would you like to learn?"), action="consent").json()
+        owner_id = int(self.client.session["_auth_user_id"])
+        upload = SimpleUploadedFile("schedule.txt", b"Weekend appointments require a counsellor confirmation.")
+        self.client.post("/api/knowledge", {"document": upload})
+        with mock.patch("guidance.ai.call_model", return_value=reply("A counsellor can confirm weekend appointments.")) as model:
+            spoken, closed = record_voice_turn(session["id"], owner_id, "Are weekend appointments available?")
+        self.assertFalse(closed)
+        self.assertEqual(spoken, "A counsellor can confirm weekend appointments.")
+        system_message = model.call_args.args[0][0]["content"]
+        self.assertIn("Use the supplied context.", system_message)
+        self.assertIn("Weekend appointments require a counsellor confirmation.", system_message)
+        updated = self.client.get(f"/api/sessions/{session['id']}").json()
+        self.assertEqual(updated["revision"], session["revision"] + 1)
+        self.assertEqual(updated["messages"][-1]["text"], spoken)
+
+
+
+class AuthenticationTests(TestCase):
+    def test_dashboard_redirects_to_login_and_register_creates_a_session(self):
+        self.assertEqual(self.client.get("/").status_code, 302)
+        self.assertEqual(self.client.get("/login").status_code, 200)
+        response = self.client.post("/register", {
+            "username": "registered",
+            "password1": "a-very-safe-password-42",
+            "password2": "a-very-safe-password-42",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+    def test_registration_rejects_short_passwords(self):
+        response = self.client.post("/register", {
+            "username": "short-password",
+            "password1": "short",
+            "password2": "short",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(get_user_model().objects.filter(username="short-password").exists())
+
+    def test_api_post_requires_a_csrf_token(self):
+        user = get_user_model().objects.create_user(username="csrf-user", password="a-safe-password-42")
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(user)
+        response = client.post("/api/enquiries", {"name": "Kavya", "contact": "9000000042"},
+                               content_type="application/json")
+        self.assertEqual(response.status_code, 403)

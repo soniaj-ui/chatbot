@@ -1,3 +1,4 @@
+{% load static %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -38,6 +39,8 @@
   .bar p { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .bar .note { margin-left: auto; font-size: 12px; color: var(--muted); background: var(--surface-2);
                border: 1px solid var(--border); padding: 4px 10px; border-radius: 99px }
+  .account { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted) }
+  .account .btn { padding: 6px 10px }
 
   main { max-width: 1240px; margin: auto; padding: 20px }
   #status { min-height: 0; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: var(--danger-soft); color: var(--danger) }
@@ -46,7 +49,6 @@
   .grid > * { min-width: 0 }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 20px; min-width: 0 }
   .card h2 { font-size: 16px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px }
-  .stack { display: grid; gap: 20px }
 
   label.field { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 12px }
   input:not([type=checkbox]), select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
@@ -73,6 +75,10 @@
   .lead .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .lead .who span { font-size: 12px; color: var(--muted) }
   .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 18px; border: 1px dashed var(--border); border-radius: 12px }
+  .prompt-editor textarea { width: 100%; min-height: 150px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+                            background: var(--surface-2); color: var(--text); font: inherit; resize: vertical }
+  .document-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px }
+  .document-row span { flex: 1; overflow-wrap: anywhere }
 
   .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; white-space: nowrap;
            background: var(--surface-2); color: var(--muted) }
@@ -112,7 +118,6 @@
   .bubble.student { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px }
   .bubble small { display: block; margin-top: 4px; font-size: 11px; color: var(--accent); font-weight: 600 }
   .placeholder { margin: auto; text-align: center; color: var(--muted); max-width: 320px }
-  .placeholder .big { font-size: 40px; margin-bottom: 6px }
 
   .dock { border-top: 1px solid var(--border); padding: 14px 20px; display: grid; gap: 12px }
   .consent { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px; border-radius: 12px; background: var(--accent-soft) }
@@ -146,6 +151,7 @@
     .bar .note { display: none }
   }
 </style>
+<link rel="stylesheet" href="{% static 'guidance/workspace.css' %}">
 </head>
 <body>
 <header>
@@ -154,25 +160,69 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
     </div>
     <div><h1>AI Telecaller</h1><p>Multilingual course guidance · English · தமிழ் · తెలుగు · हिन्दी</p></div>
-    <span class="note">Local demo · Sample catalogue · Fictional data</span>
+    <span class="note">Sample catalogue · Fictional data</span>
+    <div class="account">
+      <span>{{ request.user.get_username }}</span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn ghost small">Sign out</button></form>
+    </div>
   </div>
 </header>
-<main>
+<main class="workspace">
   <p id="status" role="status"></p>
-  <div class="grid">
-    <div class="stack">
+  <section class="configuration" id="configuration" aria-labelledby="configuration-title">
+    <h2 id="configuration-title">AI settings</h2>
+    <div class="configuration-grid">
       <section class="card">
-        <h2>New enquiry</h2>
-        <form id="enquiry">
-          <label class="field">Student name<input name="name" required maxlength="100" placeholder="e.g. Kavya"></label>
-          <label class="field">Phone number<input name="contact" type="tel" pattern="[+]?[0-9]{7,15}" placeholder="9000000042" required></label>
-          <label class="field">Course interest<input name="interest" maxlength="150" placeholder="PLC, motors, SCADA"></label>
-          <label class="check"><input name="opted_in" type="checkbox"> Contact permission granted</label>
-          <button class="btn block">Add enquiry</button>
+        <h3>AI prompt</h3>
+        <label class="field">Saved prompts<select id="prompt-list" aria-label="Saved AI prompts"></select></label>
+        <div class="controls">
+          <button class="btn ghost small" type="button" id="new-prompt">New prompt</button>
+          <button class="btn ghost small" type="button" id="activate-prompt">Use selected</button>
+          <button class="btn danger-ghost small" type="button" id="delete-prompt">Delete</button>
+        </div>
+        <form id="prompt-form" class="prompt-editor" style="margin-top:14px">
+          <input type="hidden" name="prompt_id" id="prompt-id">
+          <label class="field">Prompt name<input name="name" maxlength="100" required placeholder="Course guidance"></label>
+          <label class="field">Instructions<textarea name="instructions" maxlength="20000" required placeholder="Write the instructions for the AI call here…"></textarea></label>
+          <label class="check"><input name="active" type="checkbox" checked> Activate after saving</label>
+          <button class="btn block">Save prompt</button>
         </form>
-        <div class="leads" id="leads"></div>
+        <p id="prompt-status" class="empty" style="margin-top:12px">Calls use the active prompt saved in your account.</p>
+      </section>
+      <section class="card">
+        <h3>Knowledge base</h3>
+        <form id="knowledge-form">
+          <label class="field">Add a document (TXT, Markdown or PDF, up to 5 MB)
+            <input name="document" type="file" accept=".txt,.md,.pdf" required>
+          </label>
+          <button class="btn block">Upload document</button>
+        </form>
+        <div id="documents" class="leads"></div>
       </section>
     </div>
+  </section>
+  <div class="workspace-heading" id="course-guidance">
+    <div>
+      <h2>Course guidance</h2>
+      <p>Manage student enquiries and run multilingual counselling calls.</p>
+    </div>
+    <nav class="workspace-nav" aria-label="Workspace sections">
+      <a href="#configuration">AI settings</a>
+      <a href="#reports-section">Reports</a>
+    </nav>
+  </div>
+  <div class="grid">
+    <section class="card enquiry-card">
+      <h2>New enquiry</h2>
+      <form id="enquiry">
+        <label class="field">Student name<input name="name" required maxlength="100" placeholder="e.g. Kavya"></label>
+        <label class="field">Phone number<input name="contact" type="tel" pattern="[+]?[0-9]{7,15}" placeholder="9000000042" required></label>
+        <label class="field">Course interest<input name="interest" maxlength="150" placeholder="PLC, motors, SCADA"></label>
+        <label class="check"><input name="opted_in" type="checkbox"> Contact permission granted</label>
+        <button class="btn block">Add enquiry</button>
+      </form>
+      <div class="leads" id="leads"></div>
+    </section>
 
     <section class="card call" id="call" data-mode="idle">
       <div class="call-head">
@@ -195,9 +245,18 @@
         </label>
         <label class="switch"><input id="handsfree" type="checkbox" checked> Hands-free call</label>
         <label class="switch"><input id="play" type="checkbox" checked> Read replies aloud</label>
+        <button class="btn small ghost" type="button" id="webrtc" disabled>Start live voice</button>
+        <span id="webrtc-status" class="badge" role="status">Live voice off</span>
+        <button class="btn small ghost" type="button" id="audio-unlock" hidden>Enable audio</button>
       </div>
       <div id="messages" aria-label="Conversation" aria-live="polite">
-        <div class="placeholder"><div class="big">📞</div>Add an enquiry, then press <b>Call</b>. Turn on <b>Hands-free call</b> to talk by voice in English, Tamil, Telugu or Hindi.</div>
+        <div class="placeholder">
+          <div class="call-empty-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>
+          </div>
+          <h3>Ready for a conversation</h3>
+          <p>Add an enquiry, then choose <b>Call</b>. Use hands-free mode to speak in English, Tamil, Telugu or Hindi.</p>
+        </div>
       </div>
       <dl id="detail" hidden></dl>
       <div class="dock" id="dock">
@@ -224,7 +283,7 @@
       </div>
     </section>
 
-    <section class="card" style="grid-column: 1 / -1">
+    <section class="card reports-card" id="reports-section">
       <h2>Counsellor reports</h2>
       <div class="table-scroll"><table>
         <thead><tr><th>Student</th><th>Language</th><th>Outcome</th><th>Interest</th><th>Course</th><th>Callback</th><th></th></tr></thead>
@@ -233,6 +292,7 @@
     </section>
   </div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
 <script>
   const el = id => document.getElementById(id);
   const recognitionType = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -242,14 +302,31 @@
   let current;
   let leads = [];
   let courses = [];
+  let promptItems = [];
   let running = false;
   let recognition;
   let retries = 0;
+  let livekitRoom;
+  let voicePoll;
+  let agentTimeout;
+
+  function csrfToken() {
+    const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
 
   async function api(path, body) {
-    const response = await fetch(path, body === undefined ? {} : {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
-    });
+    const headers = {"X-CSRFToken": csrfToken()};
+    const options = body === undefined ? {headers} : {method: "POST", headers};
+    if (body !== undefined) {
+      if (body instanceof FormData) options.body = body;
+      else {
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+    }
+    const response = await fetch(path, options);
+    if (response.status === 204) return null;
     const result = await response.json();
     if (!response.ok) throw Error(typeof result.detail === "string" ? result.detail : "Check the supplied fields.");
     return result;
@@ -290,7 +367,7 @@
   // Report speech events to the server (client.log) so a missed voice turn can be diagnosed.
   function trace(event, detail = "") {
     try {
-      fetch("/api/client-log", {method: "POST", headers: {"Content-Type": "application/json"},
+      fetch("/api/client-log", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
         body: JSON.stringify({event, detail: String(detail).slice(0, 500)}), keepalive: true});
     } catch {}
   }
@@ -317,6 +394,7 @@
       const start = button("Call", () => execute(async () => {
         recognition?.abort();
         stopSpeaking();
+        await disconnectLiveKit();
         current = await api("/api/enquiries/" + lead.id + "/sessions", {language: el("language").value});
         el("detail").hidden = true;
         render(current.messages.at(-1).text);
@@ -337,14 +415,15 @@
     for (const report of sessions) {
       const lead = leads.find(item => item.id === report.enquiry_id);
       const course = courses.find(item => item.id === report.course_id);
-      const details = button(report.state === "closed" ? "View" : "Resume", () => {
+      const details = button(report.state === "closed" ? "View" : "Resume", () => execute(async () => {
+        await disconnectLiveKit();
         stopSpeaking();
         recognition?.abort();
         current = report;
         render(false);
         showSummary(report, lead, course);
         el("call").scrollIntoView({behavior: "smooth", block: "start"});
-      });
+      }));
       const outcome = report.outcome || (report.state === "closed" ? "closed" : "in_progress");
       const callback = report.callback
         ? node("span", lead?.suppressed ? "badge danger" : "badge info", lead?.suppressed ? "Blocked by opt-out" : report.callback.preference || "Pending review")
@@ -378,7 +457,7 @@
     el("detail").hidden = false;
   }
 
-  function render(speak) {
+  function render(speak, fromVoice = false) {
     const modelStatus = {responded: "AI replying", unavailable: "AI unavailable"}[current.model_status];
     el("session-label").replaceChildren(...[LANGUAGES[current.language], STATES[current.state], modelStatus]
       .filter(Boolean).map(text => node("span", "badge", text)));
@@ -394,11 +473,13 @@
     el("messages").scrollTop = el("messages").scrollHeight;
     el("dock").hidden = current.state === "closed";
     el("permission").hidden = current.state !== "consent";
-    el("reply").hidden = current.state === "closed";
+    el("reply").hidden = current.state === "closed" || Boolean(livekitRoom);
     el("actions").hidden = current.state === "closed";
     el("callback").hidden = current.state !== "followup" && !(current.state === "discovery" && current.unresolved.length);
+    el("webrtc").disabled = !livekitRoom && (!current.consented_at || current.state === "closed");
+    if (current.state === "closed" && !fromVoice) disconnectLiveKit().catch(error => { el("status").textContent = error.message; });
     // Pause after speaking so the microphone does not catch the end of the assistant's own voice.
-    if (speak) speakText(speak, () => { if (el("handsfree").checked) { retries = 0; setTimeout(listen, 700); } });
+    if (speak && !livekitRoom) speakText(speak, () => { if (el("handsfree").checked) { retries = 0; setTimeout(listen, 700); } });
   }
 
   // Speakers can feed the assistant's voice back into the microphone. Ignore a transcript that
@@ -436,7 +517,7 @@
       then();
     };
     setCall("speaking", "Speaking… (tap the mic to answer now)");
-    trace("speak", current.language + " " + text.slice(0, 60));
+    trace("speak", current.language);
     try {
       const params = new URLSearchParams({text, language: current.language});
       const response = await fetch("/api/speech?" + params);
@@ -486,7 +567,7 @@
   }
 
   function listen() {
-    if (!recognitionType || recognition || current?.state === "closed") return;
+    if (!recognitionType || recognition || livekitRoom || !current || current.state === "closed") return;
     const session = current.id;
     let heard = "";
     let aborted = false;
@@ -523,7 +604,7 @@
     recognition.onend = () => {
       clearTimeout(silence);
       clearTimeout(limit);
-      trace("mic-end", heard || "(nothing)");
+      trace("mic-end", heard ? "speech detected" : "no speech");
       if (recognition !== active) return;
       stopListening();
       if (aborted || current.id !== session) return;
@@ -556,7 +637,9 @@
       listening.abort();
     }
     // Wait for an earlier request to finish instead of silently dropping this answer.
+    const sessionId = current?.id;
     while (running) await new Promise(resolve => setTimeout(resolve, 100));
+    if (current?.id !== sessionId || (livekitRoom && action === "message")) return;
     return execute(async () => {
       const previousCount = current.messages.length;
       if (text.trim()) {
@@ -567,12 +650,158 @@
         setCall("speaking", "Thinking…");
       }
       el("detail").hidden = true;
-      trace("send", action + " " + text);
-      current = await api("/api/sessions/" + current.id + "/turns", {action, text, revision: current.revision});
+      trace("send", action);
+      if (livekitRoom) current = await api("/api/sessions/" + sessionId);
+      current = await api("/api/sessions/" + sessionId + "/turns", {action, text, revision: current.revision});
       el("answer").value = "";
       render(current.messages.slice(previousCount).filter(message => message.role === "assistant").map(message => message.text).join(" "));
       await refresh();
     });
+  }
+
+  function resetVoice(room) {
+    if (livekitRoom !== room) return;
+    livekitRoom = null;
+    clearTimeout(agentTimeout);
+    clearTimeout(voicePoll);
+    el("webrtc-status").textContent = "Live voice off";
+    el("audio-unlock").hidden = true;
+    el("webrtc").textContent = "Start live voice";
+    if (current) render(false, true);
+  }
+
+  async function disconnectLiveKit() {
+    const room = livekitRoom;
+    if (!room) return;
+    resetVoice(room);
+    await room.disconnect();
+  }
+
+  async function syncVoice(room, sessionId) {
+    if (livekitRoom !== room || current?.id !== sessionId) return;
+    clearTimeout(voicePoll);
+    try {
+      if (!running) {
+        const updated = await api("/api/sessions/" + sessionId);
+        if (livekitRoom !== room || current?.id !== sessionId) return;
+        if (!running && updated.revision > current.revision) {
+          current = updated;
+          render(false, true);
+          if (current.state === "closed") await refresh();
+        }
+      }
+    } catch (error) {
+      el("status").textContent = error.message;
+    } finally {
+      if (livekitRoom === room) voicePoll = setTimeout(() => syncVoice(room, sessionId), 1000);
+    }
+  }
+
+  async function connectLiveKit() {
+    if (!current?.consented_at || current.state === "closed") {
+      throw Error("Start live voice after the student gives consent.");
+    }
+    if (!window.LivekitClient) throw Error("LiveKit client could not be loaded. Check network access.");
+    const sessionId = current.id;
+    const credentials = await api("/api/sessions/" + sessionId + "/livekit-token", {});
+    const sdk = window.LivekitClient;
+    const room = new sdk.Room();
+    let hadAgentAudio = false;
+    if (recognition) {
+      const listening = recognition;
+      stopListening();
+      listening.abort();
+    }
+    stopSpeaking();
+    livekitRoom = room;
+    render(false);
+    el("webrtc-status").textContent = "Connecting AI counsellor";
+    el("webrtc").textContent = "Disconnect live voice";
+
+    room.on(sdk.RoomEvent.TrackSubscribed, track => {
+      if (track.kind !== sdk.Track.Kind.Audio) return;
+      hadAgentAudio = true;
+      clearTimeout(agentTimeout);
+      document.body.append(track.attach());
+      el("webrtc-status").textContent = "Live AI voice connected";
+    });
+    room.on(sdk.RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
+    room.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
+      if (!room.canPlaybackAudio && livekitRoom === room) el("audio-unlock").hidden = false;
+    });
+    room.on(sdk.RoomEvent.ParticipantDisconnected, () => {
+      if (livekitRoom === room && hadAgentAudio) {
+        syncVoice(room, sessionId).finally(() => {
+          if (livekitRoom === room) disconnectLiveKit().catch(console.error);
+        });
+      }
+    });
+    room.on(sdk.RoomEvent.Disconnected, () => resetVoice(room));
+    try {
+      await room.connect(credentials.url, credentials.token);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      if (!hadAgentAudio) agentTimeout = setTimeout(() => {
+        if (livekitRoom !== room) return;
+        disconnectLiveKit().catch(console.error);
+        el("status").textContent = "The AI voice worker did not join. Check that it is running, then retry.";
+      }, 25000);
+      void syncVoice(room, sessionId);
+    } catch (error) {
+      resetVoice(room);
+      await room.disconnect();
+      throw error;
+    }
+  }
+
+  async function loadPrompts() {
+    promptItems = await api("/api/prompts");
+    const select = el("prompt-list");
+    select.replaceChildren();
+    if (!promptItems.length) {
+      select.append(new Option("Create a prompt to begin", ""));
+      select.disabled = true;
+      el("activate-prompt").disabled = true;
+      el("delete-prompt").disabled = true;
+      el("prompt-id").value = "";
+      el("prompt-status").textContent = "No prompts saved yet. Add instructions above before starting a call.";
+      return;
+    }
+    select.disabled = false;
+    el("activate-prompt").disabled = false;
+    el("delete-prompt").disabled = false;
+    for (const prompt of promptItems) {
+      select.append(new Option(prompt.name + (prompt.active ? " · Active" : ""), prompt.id));
+      if (prompt.active) select.value = String(prompt.id);
+    }
+    populatePrompt();
+    const active = promptItems.find(prompt => prompt.active);
+    el("prompt-status").textContent = active
+      ? active.name + " is used for new calls."
+      : "Choose and activate a prompt for new calls.";
+  }
+
+  function populatePrompt() {
+    const prompt = promptItems.find(item => String(item.id) === el("prompt-list").value);
+    el("prompt-id").value = prompt ? prompt.id : "";
+    el("prompt-form").elements.name.value = prompt ? prompt.name : "";
+    el("prompt-form").elements.instructions.value = prompt ? prompt.instructions : "";
+    el("prompt-form").elements.active.checked = prompt ? prompt.active : true;
+  }
+
+  async function loadDocuments() {
+    const documents = await api("/api/knowledge");
+    const list = el("documents");
+    list.replaceChildren();
+    if (!documents.length) list.append(node("p", "empty", "No documents uploaded yet."));
+    for (const document of documents) {
+      const row = node("div", "document-row");
+      row.append(node("span", "", document.title));
+      row.append(button("Remove", () => execute(async () => {
+        await api("/api/knowledge/" + document.id + "/delete", {});
+        await loadDocuments();
+      }), "btn small danger-ghost"));
+      list.append(row);
+    }
   }
 
   el("enquiry").onsubmit = event => {
@@ -590,6 +819,52 @@
     event.preventDefault();
     send("message", el("answer").value);
   };
+  el("prompt-form").onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    execute(async () => {
+      const values = new FormData(form);
+      const promptId = values.get("prompt_id");
+      const fields = {name: values.get("name"), instructions: values.get("instructions"),
+        active: values.get("active") === "on"};
+      await api(promptId ? "/api/prompts/" + promptId + "/update" : "/api/prompts", fields);
+      await loadPrompts();
+    });
+  };
+  el("prompt-list").onchange = populatePrompt;
+  el("new-prompt").onclick = () => {
+    el("prompt-list").selectedIndex = -1;
+    populatePrompt();
+  };
+  el("activate-prompt").onclick = () => execute(async () => {
+    if (!el("prompt-list").value) throw Error("Create a prompt first.");
+    await api("/api/prompts/" + el("prompt-list").value + "/activate", {});
+    await loadPrompts();
+  });
+  el("delete-prompt").onclick = () => execute(async () => {
+    const promptId = el("prompt-list").value;
+    if (!promptId) throw Error("Choose a prompt first.");
+    if (!window.confirm("Delete this prompt? Existing calls keep their saved prompt version.")) return;
+    await api("/api/prompts/" + promptId + "/delete", {});
+    await loadPrompts();
+  });
+  el("knowledge-form").onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    execute(async () => {
+      await api("/api/knowledge", new FormData(form));
+      form.reset();
+      await loadDocuments();
+    });
+  };
+  el("audio-unlock").onclick = () => execute(async () => {
+    await livekitRoom?.startAudio();
+    el("audio-unlock").hidden = true;
+  });
+  el("webrtc").onclick = () => execute(async () => {
+    if (livekitRoom) await disconnectLiveKit();
+    else await connectLiveKit();
+  });
   document.querySelectorAll("[data-action]").forEach(item => {
     item.onclick = () => {
       if (item.dataset.action === "callback") {
@@ -623,7 +898,7 @@
 
   execute(async () => {
     courses = (await api("/api/catalogue")).courses;
-    await refresh();
+    await Promise.all([refresh(), loadPrompts(), loadDocuments()]);
   });
 </script>
 </body>

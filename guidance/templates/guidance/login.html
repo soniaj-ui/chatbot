@@ -1,0 +1,55 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | AI Telecaller</title>
+  <link rel="stylesheet" href="{% static 'guidance/workspace.css' %}">
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <div class="auth-brand">
+      <span class="auth-mark" aria-hidden="true">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>
+      </span>
+      AI Telecaller
+    </div>
+    <h1>Sign in</h1>
+    <p class="auth-intro">Access your course guidance workspace.</p>
+    {% if form.errors %}<p role="alert">Your username or password was not accepted.</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <label>{{ field.label }}{{ field }}</label>
+      {% endfor %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit">Sign in</button>
+    </form>
+    <p>New here? <a href="{% url 'register' %}">Create an account</a></p>
+  </main>
+  <script>
+    document.querySelectorAll('input[type="password"]').forEach(input => {
+      const wrapper = document.createElement("span");
+      wrapper.className = "password-wrap";
+      input.parentNode.insertBefore(wrapper, input);
+      wrapper.append(input);
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "password-toggle";
+      toggle.setAttribute("aria-label", "Show password");
+      toggle.title = "Show password";
+      toggle.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path data-password-slash d="m3 3 18 18"/></svg>';
+      toggle.onclick = () => {
+        const visible = input.type === "password";
+        input.type = visible ? "text" : "password";
+        toggle.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+        toggle.title = visible ? "Hide password" : "Show password";
+        toggle.querySelector("[data-password-slash]").hidden = visible;
+      };
+      wrapper.append(toggle);
+    });
+  </script>
+</body>
+</html>
