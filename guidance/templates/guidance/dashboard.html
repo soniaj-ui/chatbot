@@ -308,6 +308,7 @@
   let retries = 0;
   let livekitRoom;
   let voicePoll;
+  let liveVoicePhase;
   let agentTimeout;
 
   function csrfToken() {
@@ -379,6 +380,7 @@
 
   function idleText() {
     if (!current) return "Choose an enquiry and press Call";
+    if (liveVoicePhase && current.state !== "closed") return liveVoicePhase;
     return current.state === "closed" ? "Call ended" : "On call · Session " + current.id;
   }
 
@@ -525,7 +527,7 @@
     trace("speak", current.language);
     try {
       const params = new URLSearchParams({text, language: current.language});
-      const response = await fetch("/api/speech?" + params);
+      const response = await fetch("/api/speech?" + params, {signal: AbortSignal.timeout(8000)});
       if (!response.ok) throw Error("Server voice unavailable");
       const clip = await response.blob();
       if (token !== speechToken) return;
@@ -550,6 +552,10 @@
     if (voice) utterance.voice = voice;
     else el("status").textContent = "No " + current.language + " voice is available. Run: python -m pip install --upgrade edge-tts, then restart the app.";
     utterance.onend = then;
+    utterance.onerror = event => {
+      el("status").textContent = "Browser audio could not play (" + event.error + "). You can read the reply in the transcript.";
+      then();
+    };
     window.speechSynthesis.speak(utterance);
   }
 
@@ -667,6 +673,7 @@
   function resetVoice(room) {
     if (livekitRoom !== room) return;
     livekitRoom = null;
+    liveVoicePhase = null;
     clearTimeout(agentTimeout);
     clearTimeout(voicePoll);
     el("webrtc-status").textContent = "Live voice off";
@@ -724,16 +731,29 @@
     el("webrtc-status").textContent = "Connecting AI counsellor";
     el("webrtc").textContent = "Disconnect live voice";
 
+    room.on(sdk.RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
+      if (livekitRoom !== room || current?.state === "closed") return;
+      const phase = {
+        listening: "Listening. Speak, then pause.",
+        thinking: "Processing your speech and preparing a reply...",
+        speaking: "Playing the AI reply...",
+      }[changed["lk.agent.state"]];
+      if (phase) {
+        liveVoicePhase = phase;
+        setCall(changed["lk.agent.state"], phase);
+      }
+    });
     room.on(sdk.RoomEvent.TrackSubscribed, track => {
       if (track.kind !== sdk.Track.Kind.Audio) return;
       hadAgentAudio = true;
       clearTimeout(agentTimeout);
       document.body.append(track.attach());
+      el("audio-unlock").hidden = room.canPlaybackAudio;
       el("webrtc-status").textContent = "Live AI voice connected";
     });
     room.on(sdk.RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
     room.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
-      if (!room.canPlaybackAudio && livekitRoom === room) el("audio-unlock").hidden = false;
+      if (livekitRoom === room) el("audio-unlock").hidden = room.canPlaybackAudio;
     });
     room.on(sdk.RoomEvent.ParticipantDisconnected, () => {
       if (livekitRoom === room && hadAgentAudio) {
